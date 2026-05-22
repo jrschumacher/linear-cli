@@ -22,6 +22,7 @@ import {
 import { openTeamAssigneeView } from "../../utils/actions.ts"
 import { pipeToUserPager, shouldUsePager } from "../../utils/pager.ts"
 import { header, muted, warning } from "../../utils/styling.ts"
+import { yellow } from "@std/fmt/colors"
 import { shouldShowSpinner } from "../../utils/hyperlink.ts"
 import {
   handleError,
@@ -105,18 +106,15 @@ export const mineCommand = new Command()
   )
   .option(
     "--assignee <assignee:string>",
-    "Removed: use `issue query --assignee` instead",
-    { hidden: true },
+    "Filter by assignee (username) instead of yourself",
   )
   .option(
     "-A, --all-assignees",
-    "Removed: use `issue query --all-assignees` instead",
-    { hidden: true },
+    "Show issues for all assignees (not just yours)",
   )
   .option(
     "-U, --unassigned",
-    "Removed: use `issue query --unassigned` instead",
-    { hidden: true },
+    "Show only unassigned issues",
   )
   .option("-w, --web", "Open in web browser")
   .option("-a, --app", "Open in Linear.app")
@@ -151,20 +149,14 @@ export const mineCommand = new Command()
       }
 
       try {
-        if (assignee != null || allAssignees || unassigned) {
-          const flag = assignee != null
-            ? "--assignee"
-            : allAssignees
-            ? "--all-assignees"
-            : "--unassigned"
+        const assigneeFilterCount =
+          [assignee, allAssignees, unassigned].filter(Boolean).length
+        if (assigneeFilterCount > 1) {
           throw new ValidationError(
-            `${flag} has been removed from 'issue mine'`,
-            {
-              suggestion:
-                `Use 'linear issue query ${flag}' for assignee filtering.`,
-            },
+            "Cannot specify multiple assignee filters (--assignee, --all-assignees, --unassigned)",
           )
         }
+        const implicitIsMe = assignee == null && !allAssignees && !unassigned
         const stateArray: string[] = Array.isArray(state)
           ? state.flat()
           : [state]
@@ -267,9 +259,9 @@ export const mineCommand = new Command()
         const result = await fetchIssuesForState(
           teamKey,
           allStates ? undefined : stateArray,
-          undefined, // assignee — always self
-          false, // unassigned
-          false, // allAssignees
+          assignee,
+          unassigned === true,
+          allAssignees === true,
           limit === 0 ? undefined : limit,
           projectId,
           sort,
@@ -285,6 +277,13 @@ export const mineCommand = new Command()
 
         if (issues.length === 0) {
           console.log("No issues found.")
+          if (implicitIsMe && (project != null || milestone != null)) {
+            console.error(
+              yellow(
+                "Note: showing only issues assigned to you. Pass --all-assignees to see all issues in this project/milestone.",
+              ),
+            )
+          }
           return
         }
 
