@@ -3,12 +3,16 @@ import { gql } from "../../__codegen__/gql.ts"
 import { getGraphQLClient } from "../../utils/graphql.ts"
 import { getEditor } from "../../utils/editor.ts"
 import { readIdsFromStdin } from "../../utils/bulk.ts"
+import { resolveProjectId } from "../../utils/linear.ts"
 import {
   CliError,
   handleError,
   NotFoundError,
   ValidationError,
 } from "../../utils/errors.ts"
+
+type DocumentUpdateInputValue = string | null
+type DocumentUpdateInput = Record<string, DocumentUpdateInputValue>
 
 /**
  * Open editor with initial content and return the edited content
@@ -107,17 +111,22 @@ export const updateCommand = new Command()
     "Read new content from file",
   )
   .option("--icon <icon:string>", "New icon (emoji)")
+  .option(
+    "--project <project:string>",
+    "Attach to project (slug or UUID); replaces any existing project link. Pass --no-project to detach.",
+  )
+  .option("--no-project", "Detach the document from its current project")
   .option("-e, --edit", "Open current content in $EDITOR for editing")
   .action(
     async (
-      { title, content, contentFile, icon, edit },
+      { title, content, contentFile, icon, edit, project },
       documentId,
     ) => {
       try {
         const client = getGraphQLClient()
 
         // Build the update input
-        const input: Record<string, string> = {}
+        const input: DocumentUpdateInput = {}
 
         // Add title if provided
         if (title) {
@@ -127,6 +136,23 @@ export const updateCommand = new Command()
         // Add icon if provided
         if (icon) {
           input.icon = icon
+        }
+
+        // Cliffy maps --no-project to `project: false` and --project <v> to a string.
+        if (project === false) {
+          input.projectId = null
+        } else if (typeof project === "string") {
+          try {
+            input.projectId = await resolveProjectId(project)
+          } catch (error) {
+            if (error instanceof NotFoundError) {
+              throw new NotFoundError("Project", project, {
+                suggestion:
+                  "Pass a project slug (e.g. F-FOO) or full UUID. Run `linear project list` to see slugs.",
+              })
+            }
+            throw error
+          }
         }
 
         // Resolve content from various sources
@@ -186,7 +212,8 @@ export const updateCommand = new Command()
             return
           }
         } else if (
-          !Deno.stdin.isTerminal() && Object.keys(input).length === 0
+          !Deno.stdin.isTerminal() && Object.keys(input).length === 0 &&
+          project == null
         ) {
           // Only try reading from stdin if no other update fields were provided
           // This avoids hanging when stdin is piped but has no data (e.g., in test environments)
@@ -205,7 +232,7 @@ export const updateCommand = new Command()
         if (Object.keys(input).length === 0) {
           throw new ValidationError("No update fields provided", {
             suggestion:
-              "Use --title, --content, --content-file, --icon, or --edit.",
+              "Use --title, --content, --content-file, --icon, --project, --no-project, or --edit.",
           })
         }
 

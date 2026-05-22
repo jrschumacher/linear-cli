@@ -11,12 +11,15 @@ Description:
 
 Options:
 
-  -h, --help                     - Show this help.                              
-  -t, --title         <title>    - New title for the document                   
-  -c, --content       <content>  - New markdown content (inline)                
-  -f, --content-file  <path>     - Read new content from file                   
-  --icon              <icon>     - New icon (emoji)                             
-  -e, --edit                     - Open current content in \$EDITOR for editing  
+  -h, --help                     - Show this help.                                                             
+  -t, --title         <title>    - New title for the document                                                  
+  -c, --content       <content>  - New markdown content (inline)                                               
+  -f, --content-file  <path>     - Read new content from file                                                  
+  --icon              <icon>     - New icon (emoji)                                                            
+  --project           <project>  - Attach to project (slug or UUID); replaces any existing project link. Pass  
+                                   --no-project to detach.                                                     
+  --no-project                   - Detach the document from its current project                                
+  -e, --edit                     - Open current content in \$EDITOR for editing                                 
 
 "
 stderr:
@@ -55,6 +58,42 @@ stdout:
 ""
 stderr:
 "✗ Failed to update document: No update fields provided
-  Use --title, --content, --content-file, --icon, or --edit.
+  Use --title, --content, --content-file, --icon, --project, --no-project, or --edit.
+"
+`;
+
+snapshot[`Document Update Command - Attach Project By Slug 1`] = `
+stdout:
+"✓ Updated document: Spec
+https://linear.app/test/document/spec-d4b93e3b2695
+"
+stderr:
+""
+`;
+
+snapshot[`Document Update Command - Attach Project By UUID 1`] = `
+stdout:
+"✓ Updated document: Spec
+https://linear.app/test/document/spec-d4b93e3b2695
+"
+stderr:
+""
+`;
+
+snapshot[`Document Update Command - Detach Project 1`] = `
+stdout:
+"✓ Updated document: Spec
+https://linear.app/test/document/spec-d4b93e3b2695
+"
+stderr:
+""
+`;
+
+snapshot[`Document Update Command - Invalid Project Slug Error 1`] = `
+stdout:
+""
+stderr:
+"✗ Failed to update document: Project not found: DOES-NOT-EXIST
+  Pass a project slug (e.g. F-FOO) or full UUID. Run \`linear project list\` to see slugs.
 "
 `;
