@@ -35,6 +35,70 @@
 - never use the same short flag alias (e.g. `-w`) on both a global option and a command-level option — cliffy resolves global options first, so the command-level alias will be shadowed
 - before adding a short flag, grep the codebase for that letter to ensure it's not already in use at a conflicting scope
 
+## identifier flags
+
+Flags that select a Linear entity by identifier (`--project`, `--milestone`, `--team`, `--assignee`, `--state`, etc.) must follow a single shape across every command. Drift here causes silent bugs where the same flag means different things on different subcommands.
+
+### accepted values
+
+An identifier flag accepts exactly **one of three forms**, dispatched by shape:
+
+1. **UUID** — matched by `isLinearUuid()`; used verbatim, no lookup.
+2. **Slug ID** — Linear's short stable identifier (e.g. `F-AUTHED-UX-HARDENING`), looked up via the entity's `slugId` field.
+3. **Exact unique name** — looked up with `name: { eq: <value> }`. Must resolve to **exactly one** entity. If the lookup returns zero results, throw `NotFoundError` with a suggestion to pass UUID or slug. If it returns more than one, throw `ValidationError` listing the matches and asking the user to disambiguate by UUID or slug.
+
+The base flag must **never** do substring / fuzzy / case-insensitive matching. Silently picking the first match on an ambiguous name is a bug.
+
+### fuzzy / substring matching
+
+When the user genuinely wants to discover by partial name, use a separate flag with a `-search` suffix:
+
+- `--project-search <text>` → `containsIgnoreCase` lookup
+- `--milestone-search <text>` → same
+- `--team-search <text>` → same
+
+The suffix is `-search`, not `-fuzzy`, because the lookup is substring-contains, not true fuzzy matching, and "search" matches the existing `issue query --search` convention.
+
+Search flags are mutually exclusive with their exact counterpart on the same command: passing both `--project` and `--project-search` is a `ValidationError`.
+
+### shared resolvers
+
+All identifier flags route through helpers in `src/utils/linear.ts`:
+
+- `resolveProjectId(input)` — throws on miss
+- `resolveMilestoneId(input, projectId?)` — throws on miss; requires `projectId` for name lookup
+- `getTeamIdByKey(input)` and friends
+- `isLinearUuid(value)` — shape probe
+
+New commands must call these rather than re-implementing lookup inline. If a resolver doesn't exist for an entity you need, add one here, don't open-code a query in the command file.
+
+### help text convention
+
+Every `--project` / `--milestone` / `--team` option description must end with the canonical phrase **"UUID, slug ID, or name"**. Search flags must say **"substring match against the name"**. Consistent wording lets users predict behavior without reading per-command help.
+
+### implicit-filter hints
+
+When a command applies a default filter that narrows results (e.g. `issue mine` defaults to `assignee.isMe = true`), and the user supplied an explicit scoping flag (`--project`, `--milestone`, `--team`), and the result set is empty, the command must emit a one-line hint to **stderr** (never stdout, never in `--json` output) pointing at the broadening flag. Pattern:
+
+> Note: showing only issues assigned to you. Pass --all-assignees to see all issues in this project/milestone.
+
+This prevents the silent-empty-result class of bug (see issue #223).
+
+### audit checklist
+
+An agent can verify repo-wide compliance with this spec by:
+
+1. `grep -rn '\"--project\"' src/commands/` — every match should resolve via `resolveProjectId` or take a UUID directly. Same for `--milestone`, `--team`, etc.
+2. Help text strings for those flags should contain the canonical phrase.
+3. No command file should contain its own `gql\`...projects(filter: {name|slugId}\`` lookup — that belongs in `src/utils/linear.ts`.
+4. Commands with a hard-coded `isMe` (or similar implicit narrowing filter) should call the hint helper on empty results.
+
+Known gaps as of writing (track and close):
+
+- Resolvers currently grab `nodes[0]` on name lookup rather than erroring on ambiguous matches. Tightening this is a follow-up.
+- `--project-search` / `--milestone-search` / `--team-search` are specified above but not yet implemented on every command.
+
+
 ## tests
 
 - tests on commands should mirror the directory structure of the src, e.g.
